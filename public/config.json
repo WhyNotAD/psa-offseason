@@ -1,0 +1,92 @@
+{
+  "id": "offseason-2026",
+  "org": "Prague Speed Academy",
+  "title": "Zimní off-season program",
+  "subtitle": "13. 12. – 3. 1. · vyber si tréninky, zaplať a registrace je hotová",
+  "location": "",
+  "contact": "praguespeedacademy@gmail.com",
+  "price": 500,
+  "currency": "czk",
+  "maxSessions": 10,
+  "cutoffHour": 20,
+  "prices": {
+    "1": "price_1Ul3DKRwNkt0qv5XU4PisFZI",
+    "2": "price_1Ul3DNRwNkt0qv5XiKPnMH5k",
+    "3": "price_1Ul3DORwNkt0qv5XJuDw8vT4",
+    "4": "price_1Ul3DQRwNkt0qv5XJYKcwtTK",
+    "5": "price_1Ul3DRRwNkt0qv5Xxa6WzniF",
+    "6": "price_1Ul3DTRwNkt0qv5Xdpu5huiv",
+    "7": "price_1Ul3DURwNkt0qv5Xgj6gRBdx",
+    "8": "price_1Ul3DVRwNkt0qv5X96Phn3Yq",
+    "9": "price_1Ul3DXRwNkt0qv5XixRbpWiv",
+    "10": "price_1Ul3DYRwNkt0qv5XBfrGGaiO"
+  },
+  "days": [
+    {
+      "date": "2026-12-13",
+      "times": [
+        "12:00"
+      ]
+    },
+    {
+      "date": "2026-12-15",
+      "times": [
+        "9:00",
+        "17:00"
+      ]
+    },
+    {
+      "date": "2026-12-17",
+      "times": [
+        "9:00",
+        "17:00"
+      ]
+    },
+    {
+      "date": "2026-12-20",
+      "times": [
+        "12:00"
+      ]
+    },
+    {
+      "date": "2026-12-22",
+      "times": [
+        "9:00",
+        "17:00"
+      ]
+    },
+    {
+      "date": "2026-12-23",
+      "times": [
+        "9:00",
+        "17:00"
+      ]
+    },
+    {
+      "date": "2026-12-27",
+      "times": [
+        "12:00"
+      ]
+    },
+    {
+      "date": "2026-12-29",
+      "times": [
+        "9:00",
+        "17:00"
+      ]
+    },
+    {
+      "date": "2026-12-31",
+      "times": [
+        "9:00",
+        "17:00"
+      ]
+    },
+    {
+      "date": "2027-01-03",
+      "times": [
+        "12:00"
+      ]
+    }
+  ]
+}

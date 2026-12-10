@@ -1,0 +1,95 @@
+import subprocess, time, re, os, sys
+from playwright.sync_api import sync_playwright
+
+here = os.path.dirname(os.path.abspath(__file__))
+srv = subprocess.Popen(['node', os.path.join(here, 'devserver.mjs')], stdout=subprocess.PIPE, text=True)
+port = re.search(r'PORT=(\d+)', srv.stdout.readline()).group(1)
+base = f'http://127.0.0.1:{port}'
+fails = 0
+def ok(c, m):
+    global fails
+    print(('OK   ' if c else 'FAIL ') + m)
+    if not c: fails += 1
+
+try:
+    with sync_playwright() as p:
+        b = p.chromium.launch()
+        ctx = b.new_context(viewport={'width': 390, 'height': 844})
+        pg = ctx.new_page()
+        errs = []
+        pg.on('pageerror', lambda e: errs.append(str(e)))
+        pg.add_init_script('window.__psaNow = () => Date.parse("2026-12-10T10:00:00Z")')
+        pg.route('**/fonts.googleapis.com/**', lambda r: r.abort())
+        pg.route('**/fonts.gstatic.com/**', lambda r: r.abort())
+
+        pg.goto(base + '/')
+        pg.wait_for_selector('.cal-day')
+        ok(pg.locator('.nav').inner_text().startswith('Přihlásit'), 'nepřihlášený vidí odkaz Přihlásit se / Registrace')
+        # výběr 3 termínů bez přihlášení
+        def pick(d, t):
+            pg.locator('button.cal-day').nth(d).click(); pg.locator('.panel .slot').nth(t).click()
+        pick(0, 0)   # ne 13.12. 12:00
+        pick(1, 1)   # út 15.12. 17:00
+        pick(2, 0)   # čt 17.12. 9:00
+        ok('1 500' in pg.locator('.tot').inner_text().replace(' ', ' ').replace('\n', ' '), 'cena 3 × 500 = 1 500 Kč')
+        ok(pg.locator('#tc').count() == 0, 'podmínky jsou vypnuté (nejsou v configu)')
+        pg.locator('.bar .btn').click()
+        pg.wait_for_url('**/login.html**')
+        ok('login.html' in pg.url, 'platba bez přihlášení pošle na přihlášení')
+        pg.screenshot(path='/tmp/ui_login.png')
+        # registrace
+        pg.get_by_role('tab', name='Nová registrace').click()
+        pg.fill('input[autocomplete=name]', 'Honza Novák')
+        pg.fill('input[type=email]', 'honza@x.cz')
+        pg.fill('input[type=tel]', '+420 777 111 222')
+        pg.fill('input[type=password]', 'heslo1234')
+        pg.get_by_role('button', name='VYTVOŘIT ÚČET').click()
+        pg.wait_for_url(base + '/')
+        pg.wait_for_selector('.cal-day')
+        ok(pg.locator('.nav').inner_text().startswith('Můj účet · Honza Novák'), 'po registraci jsem přihlášený')
+        ok('null' not in pg.locator('body').inner_text() and 'undefined' not in pg.locator('body').inner_text(), 'na stránce není null/undefined')
+        ok(pg.locator('.chosen li').count() == 3, 'výběr se po přihlášení obnovil (3 termíny)')
+        pg.screenshot(path='/tmp/ui_index.png')
+        # platba
+        pg.locator('.bar .btn').click()
+        pg.wait_for_url('**/ucet.html**')
+        pg.wait_for_selector('.tbl')
+        ok(pg.locator('.ok-badge').count() == 1, 'po platbě: PLATBA PŘIJATA')
+        ok(pg.locator('.tbl tbody tr').count() == 3, 'přehled ukazuje 3 zaplacené tréninky')
+        print('  řádky:', [r.replace('\n', ' | ') for r in pg.locator('.tbl tbody tr').all_inner_texts()])
+        print('  souhrn:', pg.locator('.sum').inner_text().replace(' ', ' '))
+        pg.screenshot(path='/tmp/ui_ucet.png')
+        # zpět na výběr: zaplacené termíny jsou označené
+        pg.get_by_text('← Výběr termínů').click()
+        pg.wait_for_selector('.cal-day.paid')
+        ok(pg.locator('.cal-day.paid').count() == 3, 'v kalendáři jsou 3 dny označené jako zaplacené')
+        pg.locator('.cal-day.paid').first.click()
+        ok(pg.locator('.panel .slot.paid').first.is_disabled(), 'zaplacený termín nejde znovu vybrat')
+        # odhlášení a nový login
+        pg.get_by_text('Odhlásit').click()
+        pg.wait_for_selector('.nav a')
+        ok(pg.locator('.nav').inner_text().startswith('Přihlásit'), 'po odhlášení zase Přihlásit se')
+        pg.goto(base + '/ucet.html')
+        pg.wait_for_url('**/login.html**')
+        pg.fill('input[type=email]', 'honza@x.cz')
+        pg.fill('input[type=password]', 'spatne')
+        pg.get_by_role('button', name='PŘIHLÁSIT SE').click()
+        pg.wait_for_selector('.msg.bad')
+        ok('Špatný e-mail nebo heslo' in pg.locator('.msg').inner_text(), 'špatné heslo ukáže chybu')
+        pg.fill('input[type=password]', 'heslo1234')
+        pg.get_by_role('button', name='PŘIHLÁSIT SE').click()
+        pg.wait_for_url('**/ucet.html**')
+        pg.wait_for_selector('.tbl')
+        ok(pg.locator('.tbl tbody tr').count() == 3, 'po novém přihlášení je přehled zachovaný')
+        # admin
+        pg.goto(base + '/admin.html')
+        pg.fill('input[type=password]', 'tajne-heslo')
+        pg.get_by_role('button', name='OTEVŘÍT').click()
+        pg.wait_for_selector('.tbl')
+        ok('Honza Novák' in pg.locator('main').inner_text(), 'admin seznam ukazuje účastníka')
+        pg.screenshot(path='/tmp/ui_admin.png', full_page=True)
+        ok(errs == [], 'žádné JS chyby ' + str(errs))
+        b.close()
+finally:
+    srv.terminate()
+sys.exit(1 if fails else 0)

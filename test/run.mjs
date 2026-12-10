@@ -1,0 +1,218 @@
+// Lokální test funkcí s falešným (stavovým) Stripe. Spuštění: node test/run.mjs
+import { readFileSync } from 'node:fs';
+
+const cfg = JSON.parse(readFileSync(new URL('../public/config.json', import.meta.url)));
+process.env.STRIPE_SECRET_KEY = 'sk_test_fake';
+process.env.ADMIN_KEY = 'tajne-heslo';
+process.env.SESSION_SECRET = 'testovaci-tajemstvi-aspon-16-znaku';
+
+/* ---- falešný Stripe ---- */
+const customers = [];
+const sessions = [];
+let seq = 1;
+function parseForm(body) {
+  const out = {};
+  for (const pair of String(body || '').split('&').filter(Boolean)) {
+    const [k, v = ''] = pair.split('=').map(decodeURIComponent);
+    const keys = k.replace(/\]/g, '').split('[');
+    let o = out;
+    keys.forEach((key, i) => {
+      if (i === keys.length - 1) o[key] = v;
+      else o = o[key] ??= {};
+    });
+  }
+  return out;
+}
+globalThis.fetch = async (url, init = {}) => {
+  const u = new URL(String(url));
+  if (u.pathname === '/config.json') return new Response(JSON.stringify(cfg));
+  if (u.host !== 'api.stripe.com') return new Response('{}', { status: 404 });
+  const reply = (o, s = 200) => new Response(JSON.stringify(o), { status: s });
+  const p = u.pathname;
+  const q = Object.fromEntries(u.searchParams);
+  if (init.headers?.Authorization !== 'Bearer ' + process.env.STRIPE_SECRET_KEY) return reply({ error: { message: 'auth' } }, 401);
+  if (p === '/v1/customers' && init.method === 'POST') {
+    const b = parseForm(init.body);
+    const c = { id: 'cus_' + seq++ + 'AB', email: b.email, name: b.name, phone: b.phone, metadata: b.metadata || {} };
+    customers.push(c);
+    return reply(c);
+  }
+  if (p === '/v1/customers') return reply({ data: customers.filter((c) => c.email === q.email), has_more: false });
+  let m;
+  if ((m = p.match(/^\/v1\/customers\/(.+)$/))) {
+    const c = customers.find((x) => x.id === m[1]);
+    return c ? reply(c) : reply({ error: { message: 'no such customer' } }, 404);
+  }
+  if (p === '/v1/checkout/sessions' && init.method === 'POST') {
+    const b = parseForm(init.body);
+    const s = { id: 'cs_test_' + seq++ + 'XYZ', url: 'https://checkout.stripe.com/c/pay/x', customer: b.customer, metadata: b.metadata, payment_status: 'unpaid', amount_total: (b.line_items[0].price_data ? b.line_items[0].quantity * b.line_items[0].price_data.unit_amount : (Number(Object.entries(cfg.prices).find(([, id]) => id === b.line_items[0].price)?.[0]) || 0) * cfg.price * 100), created: 1797000000 + seq, _req: b };
+    sessions.push(s);
+    return reply(s);
+  }
+  if (p === '/v1/checkout/sessions') {
+    let list = sessions.slice();
+    if (q.customer) list = list.filter((s) => s.customer === q.customer);
+    const exp = [...u.searchParams.entries()].filter(([k]) => k.startsWith('expand')).map(([, v]) => v);
+    list = list.map((s) => {
+      const o = { ...s };
+      if (exp.includes('data.customer')) o.customer = customers.find((c) => c.id === s.customer);
+      if (exp.includes('data.payment_intent.latest_charge')) o.payment_intent = { latest_charge: { amount: s.amount_total, amount_refunded: s._refunded || 0, refunded: (s._refunded || 0) >= s.amount_total } };
+      return o;
+    });
+    return reply({ data: list, has_more: false });
+  }
+  return reply({}, 404);
+};
+
+const auth = (await import('../netlify/functions/auth.mjs')).default;
+const me = (await import('../netlify/functions/me.mjs')).default;
+const checkout = (await import('../netlify/functions/checkout.mjs')).default;
+const roster = (await import('../netlify/functions/roster.mjs')).default;
+const util = await import('../netlify/lib/util.mjs');
+util.__setClock(() => Date.parse('2026-12-10T10:00:00Z'));
+
+let fails = 0;
+const ok = (c, m) => { console.log((c ? 'OK   ' : 'FAIL ') + m); if (!c) fails++; };
+const call = (fn, path, body, cookie, method = 'POST', extra = {}) =>
+  fn(new Request('https://site.test' + path, { method, body: body ? JSON.stringify(body) : undefined, headers: { ...(cookie ? { cookie } : {}), ...extra } }));
+const cookieOf = (r) => (r.headers.get('set-cookie') || '').split(';')[0];
+
+/* ---- registrace a login ---- */
+let r = await call(auth, '/api/register', { name: 'Honza Novák', email: 'Honza@X.cz', phone: '+420 777 111 222', password: 'heslo1234' });
+let d = await r.json();
+ok(r.status === 200 && d.user.email === 'honza@x.cz', 'registrace vytvoří účet (e-mail malými písmeny)');
+ok(/HttpOnly/.test(r.headers.get('set-cookie')) && /Secure/.test(r.headers.get('set-cookie')), 'cookie je HttpOnly + Secure');
+const c1 = cookieOf(r);
+ok(customers[0].metadata.psa_account === '1' && customers[0].metadata.pw.startsWith('s1$') && !customers[0].metadata.pw.includes('heslo1234'), 'heslo je uložené jen jako hash');
+r = await call(auth, '/api/register', { name: 'Honza Novák', email: 'honza@x.cz', phone: '', password: 'jineheslo1' });
+ok(r.status === 409, 'stejný e-mail podruhé: odmítnuto');
+r = await call(auth, '/api/register', { name: 'A', email: 'x', password: '1' });
+ok(r.status === 400, 'špatný vstup: odmítnuto');
+r = await call(auth, '/api/register', { name: 'Ok Jméno', email: 'a@b.cz', password: 'krátké' });
+ok(r.status === 400, 'krátké heslo: odmítnuto');
+customers.push({ id: 'cus_cizi', email: 'klient@x.cz', name: 'Cizí zákazník', metadata: {} });
+r = await call(auth, '/api/register', { name: 'Klient Nový', email: 'klient@x.cz', phone: '', password: 'heslo1234' });
+ok(r.status === 200, 'existující Stripe zákazník bez účtu nebrání registraci');
+r = await call(auth, '/api/login', { email: 'honza@x.cz', password: 'spatne-heslo' });
+ok(r.status === 401, 'špatné heslo: 401');
+r = await call(auth, '/api/login', { email: 'neexistuje@x.cz', password: 'heslo1234' });
+ok(r.status === 401, 'neznámý e-mail: 401');
+r = await call(auth, '/api/login', { email: ' HONZA@x.cz ', password: 'heslo1234' });
+ok(r.status === 200, 'login s correct heslem funguje');
+const cookie = cookieOf(r);
+r = await call(auth, '/api/login', { email: 'honza@x.cz', password: 'heslo1234' }, null, 'POST', { origin: 'https://evil.test' });
+ok(r.status === 403, 'POST z cizího webu: odmítnuto');
+
+/* ---- me ---- */
+r = await call(me, '/api/me', null, null, 'GET');
+ok(r.status === 401, '/api/me bez přihlášení: 401');
+r = await call(me, '/api/me', null, 'psa_session=podvrzene.cookie', 'GET');
+ok(r.status === 401, 'podvržená cookie: 401');
+r = await call(me, '/api/me', null, cookie, 'GET');
+d = await r.json();
+ok(r.status === 200 && d.user.name === 'Honza Novák' && d.count === 0, '/api/me po loginu: prázdný přehled');
+
+/* ---- checkout ---- */
+const post = (slots, ck = cookie, extra = { terms: true }) => call(checkout, '/api/checkout', { slots, ...extra }, ck);
+r = await post([{ date: '2026-12-13', time: '12:00' }], null);
+ok(r.status === 401, 'platba bez přihlášení: 401');
+r = await post([{ date: '2026-12-15', time: '9:00' }, { date: '2026-12-13', time: '12:00' }]);
+d = await r.json();
+ok(r.status === 200 && d.url.startsWith('https://checkout.stripe.com'), 'platba vrátí URL ke Stripe');
+let s = sessions.at(-1);
+ok(s.customer === customers[0].id && s._req.line_items[0].quantity === '2' && s._req.line_items[0].price_data.unit_amount === '50000', 'vázáno na účet, 2 × 500 Kč');
+ok(s.metadata.slots === '2026-12-13_1200,2026-12-15_0900' && s._req.success_url.endsWith('/ucet.html?paid=1'), 'termíny seřazené, návrat na Můj účet');
+// ostrý klíč: použije se hotová cena „N tréninků“ z config.prices
+process.env.STRIPE_SECRET_KEY = 'sk_live_fake';
+for (let n = 1; n <= 3; n++) {
+  const days = cfg.days.slice(2, 2 + n).map((x) => ({ date: x.date, time: x.times[0] }));
+  r = await post(days);
+  s = sessions.at(-1);
+  ok(r.status === 200 && Object.keys(s._req.line_items).length === 1 && s._req.line_items[0].price === cfg.prices[String(n)] && s._req.line_items[0].quantity === '1' && !s._req.line_items[0].price_data && s.amount_total === n * 50000, `ostrý režim, ${n} tréninků: správná cena ${cfg.prices[String(n)]}`);
+}
+process.env.STRIPE_SECRET_KEY = 'sk_test_fake';
+r = await post([{ date: '2026-12-15', time: '9:00' }]);
+ok(r.status === 200 && sessions.at(-1)._req.line_items[0].price_data?.unit_amount === '50000', 'testovací klíč: cena se dopočítá (ostré ceny v test módu neexistují)');
+r = await post([{ date: '2026-12-15', time: '9:00' }, { date: '2026-12-15', time: '17:00' }]);
+ok(r.status === 400, 'dva tréninky ve stejný den: odmítnuto');
+r = await post([{ date: '2026-12-15', time: '12:00' }]);
+ok(r.status === 400, 'neexistující čas: odmítnuto');
+r = await post([{ date: '2026-12-24', time: '9:00' }]);
+ok(r.status === 400, 'den mimo program: odmítnuto');
+r = await post([]);
+ok(r.status === 400, 'prázdný výběr: odmítnuto');
+
+/* ---- po zaplacení ---- */
+sessions[0].payment_status = 'paid'; // 13.12. a 15.12. zaplaceno
+r = await call(me, '/api/me', null, cookie, 'GET');
+d = await r.json();
+ok(d.count === 2 && d.total === 1000 && d.slots[0].date === '2026-12-13' && d.slots[1].time === '9:00', 'přehled ukáže 2 zaplacené tréninky a 1 000 Kč');
+r = await post([{ date: '2026-12-13', time: '12:00' }]);
+ok(r.status === 409, 'už zaplacený den znovu: odmítnuto');
+const rest = cfg.days.filter((x) => !['2026-12-13', '2026-12-15'].includes(x.date)).map((x) => ({ date: x.date, time: x.times[0] }));
+r = await post(rest.slice(0, 8));
+ok(r.status === 200, 'zbylých 8 tréninků projde (celkem 10)');
+sessions.at(-1).payment_status = 'paid';
+cfg.days.push({ date: '2027-01-05', times: ['9:00'] }); // jedenáctý den, aby šlo vyzkoušet maximum
+r = await post([{ date: '2027-01-05', time: '9:00' }]);
+d = await r.json();
+ok(r.status === 400 && d.error === 'max', 'nad maximum 10 zaplacených: odmítnuto (max)');
+cfg.days.pop();
+// druhý účet nevidí cizí platby
+r = await call(auth, '/api/login', { email: 'klient@x.cz', password: 'heslo1234' });
+const c2 = cookieOf(r);
+r = await call(me, '/api/me', null, c2, 'GET');
+d = await r.json();
+ok(d.count === 0, 'jiný účet nevidí cizí platby');
+
+/* ---- roster ---- */
+r = await call(roster, '/api/roster', null, null, 'GET');
+ok(r.status === 401, 'seznam bez hesla: 401');
+r = await call(roster, '/api/roster', null, null, 'GET', { 'x-admin-key': 'spatne' });
+ok(r.status === 401, 'seznam se špatným heslem: 401');
+r = await call(roster, '/api/roster', null, null, 'GET', { 'x-admin-key': 'tajne-heslo' });
+d = await r.json();
+ok(r.status === 200 && d.participants.length === 2 && d.participants[0].name === 'Honza Novák' && d.participants[0].phone === '+420 777 111 222', 'seznam: jen zaplacené, se jménem a telefonem z účtu');
+
+/* ---- uzávěrka, podmínky, vrácené platby ---- */
+r = await post([{ date: '2026-12-20', time: '12:00' }], c2, {});
+ok(r.status === 200, 'bez podmínek v configu se souhlas nevyžaduje');
+ok(util.cutoffMs('2026-12-13', 20) === Date.parse('2026-12-12T19:00:00Z'), 'uzávěrka 13. 12.: 12. 12. ve 20:00 pražského času (zima = 19:00 UTC)');
+ok(util.cutoffMs('2027-07-02', 20) === Date.parse('2027-07-01T18:00:00Z'), 'uzávěrka v létě: letní čas (18:00 UTC)');
+cfg.terms = 'Testovací podmínky';
+r = await post([{ date: '2026-12-13', time: '12:00' }], c2, {});
+d = await r.json();
+ok(r.status === 400 && d.error === 'terms', 'když jsou podmínky v configu, bez souhlasu: odmítnuto');
+util.__setClock(() => Date.parse('2026-12-12T18:59:00Z'));
+r = await post([{ date: '2026-12-13', time: '12:00' }], c2);
+ok(r.status === 200, 'minutu před uzávěrkou jde koupit');
+ok(sessions.at(-1).metadata.terms === '1', 'souhlas s podmínkami se uloží do platby');
+delete cfg.terms;
+util.__setClock(() => Date.parse('2026-12-12T19:00:00Z'));
+r = await post([{ date: '2026-12-13', time: '12:00' }], c2);
+d = await r.json();
+ok(r.status === 409 && d.error === 'closed', 'po uzávěrce nejde koupit (closed)');
+r = await post([{ date: '2026-12-15', time: '9:00' }], c2);
+ok(r.status === 200, 'pozdější den je pořád otevřený');
+util.__setClock(() => Date.parse('2026-12-10T10:00:00Z'));
+// plně vrácená platba uvolní dny
+const before = (await (await call(roster, '/api/roster', null, null, 'GET', { 'x-admin-key': 'tajne-heslo' })).json()).participants.length;
+sessions[0]._refunded = sessions[0].amount_total;
+r = await call(me, '/api/me', null, cookie, 'GET');
+d = await r.json();
+ok(d.count === 8 && d.total === 4000, 'po plném vrácení platby zmizí její dny z přehledu klienta');
+const after = (await (await call(roster, '/api/roster', null, null, 'GET', { 'x-admin-key': 'tajne-heslo' })).json()).participants.length;
+ok(after === before - 1, 'vrácená platba zmizí ze seznamu pro trenéry');
+r = await post([{ date: '2026-12-13', time: '12:00' }]);
+ok(r.status === 200, 'uvolněný den jde koupit znovu');
+sessions[0]._refunded = 20000; // částečné vrácení se nepočítá jako zrušení
+r = await call(me, '/api/me', null, cookie, 'GET');
+d = await r.json();
+ok(d.count === 10, 'částečné vrácení den neuvolní');
+
+/* ---- logout ---- */
+r = await call(auth, '/api/logout');
+ok(/Max-Age=0/.test(r.headers.get('set-cookie')), 'odhlášení smaže cookie');
+
+console.log(fails ? `\n${fails} SELHÁNÍ` : '\nVšechno prošlo');
+process.exit(fails ? 1 : 0);
