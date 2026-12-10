@@ -56,3 +56,4 @@ node test/run.mjs      # API proti falešnému Stripe
 python3 test/ui.py     # celý tok v prohlížeči (Playwright)
 node test/devserver.mjs  # lokální server s falešným Stripe
 ```
+
