@@ -4,8 +4,8 @@ export const config = { path: '/api/roster' };
 
 // Seznam zaplacených přihlášek pro trenéry. Chráněno heslem z env proměnné ADMIN_KEY.
 export default async (req) => {
-  const expect = env('ADMIN_KEY') || '';
-  const given = req.headers.get('x-admin-key') || '';
+  const expect = (env('ADMIN_KEY') || '').trim();
+  const given = (req.headers.get('x-admin-key') || '').trim();
   if (!expect || !safeEq(given, expect)) return json({ error: 'unauthorized' }, 401);
 
   try {
