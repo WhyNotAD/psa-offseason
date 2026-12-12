@@ -116,6 +116,7 @@ ok(r.status === 200 && d.user.name === 'Honza Novák' && d.count === 0, '/api/me
 /* ---- checkout ---- */
 const post = (slots, ck = cookie, extra = { terms: true }) => call(checkout, '/api/checkout', { slots, ...extra }, ck);
 const wdOf = (date) => new Date(date + 'T12:00:00Z').getUTCDay();
+ok(['2026-12-16', '2026-12-30'].every((d) => cfg.days.some((x) => x.date === d)), 'v programu jsou středy 16. 12. a 30. 12.');
 ok(cfg.days.every((x) => (wdOf(x.date) === 0 ? x.times.join() === '12:00' : x.times.join() === '9:00,16:00,17:00')), 'config: neděle 12:00, ostatní dny 9:00 / 16:00 / 17:00');
 ok(cfg.days.some((x) => wdOf(x.date) === 1) && cfg.days.some((x) => wdOf(x.date) === 5) && cfg.days.some((x) => wdOf(x.date) === 2) && cfg.days.some((x) => wdOf(x.date) === 4), 'v programu jsou pondělky, úterky, čtvrtky i pátky');
 r = await post([{ date: '2026-12-13', time: '12:00' }], null);
