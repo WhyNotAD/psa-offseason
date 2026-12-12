@@ -114,6 +114,9 @@ ok(r.status === 200 && d.user.name === 'Honza Novák' && d.count === 0, '/api/me
 
 /* ---- checkout ---- */
 const post = (slots, ck = cookie, extra = { terms: true }) => call(checkout, '/api/checkout', { slots, ...extra }, ck);
+const wdOf = (date) => new Date(date + 'T12:00:00Z').getUTCDay();
+ok(cfg.days.every((x) => (wdOf(x.date) === 0 ? x.times.join() === '12:00' : x.times.join() === '9:00,16:00,17:00')), 'config: neděle 12:00, ostatní dny 9:00 / 16:00 / 17:00');
+ok(cfg.days.some((x) => wdOf(x.date) === 1) && cfg.days.some((x) => wdOf(x.date) === 5) && cfg.days.some((x) => wdOf(x.date) === 2) && cfg.days.some((x) => wdOf(x.date) === 4), 'v programu jsou pondělky, úterky, čtvrtky i pátky');
 r = await post([{ date: '2026-12-13', time: '12:00' }], null);
 ok(r.status === 401, 'platba bez přihlášení: 401');
 r = await post([{ date: '2026-12-15', time: '9:00' }, { date: '2026-12-13', time: '12:00' }]);
@@ -125,7 +128,7 @@ ok(s.metadata.slots === '2026-12-13_1200,2026-12-15_0900' && s._req.success_url.
 // ostrý klíč: použije se hotová cena „N tréninků“ z config.prices
 process.env.STRIPE_SECRET_KEY = 'sk_live_fake';
 for (let n = 1; n <= 3; n++) {
-  const days = cfg.days.slice(2, 2 + n).map((x) => ({ date: x.date, time: x.times[0] }));
+  const days = ['2026-12-15', '2026-12-17', '2026-12-20'].slice(0, n).map((date) => ({ date, time: cfg.days.find((x) => x.date === date).times[0] }));
   r = await post(days);
   s = sessions.at(-1);
   ok(r.status === 200 && Object.keys(s._req.line_items).length === 1 && s._req.line_items[0].price === cfg.prices[String(n)] && s._req.line_items[0].quantity === '1' && !s._req.line_items[0].price_data && s.amount_total === n * 50000, `ostrý režim, ${n} tréninků: správná cena ${cfg.prices[String(n)]}`);
@@ -137,6 +140,15 @@ r = await post([{ date: '2026-12-15', time: '9:00' }, { date: '2026-12-15', time
 ok(r.status === 400, 'dva tréninky ve stejný den: odmítnuto');
 r = await post([{ date: '2026-12-15', time: '12:00' }]);
 ok(r.status === 400, 'neexistující čas: odmítnuto');
+r = await post([{ date: '2026-12-14', time: '9:00' }, { date: '2026-12-15', time: '16:00' }]);
+d = await r.json();
+ok(r.status === 409 && d.error === 'adjacent', 'pondělí + úterý v jednom výběru: odmítnuto (adjacent)');
+r = await post([{ date: '2026-12-17', time: '16:00' }, { date: '2026-12-18', time: '17:00' }]);
+ok(r.status === 409, 'čtvrtek + pátek: odmítnuto');
+r = await post([{ date: '2026-12-17', time: '16:00' }, { date: '2026-12-20', time: '12:00' }]);
+ok(r.status === 200, 'čtvrtek + neděle (sobota mezi nimi): projde');
+r = await post([{ date: '2026-12-18', time: '9:00' }, { date: '2026-12-20', time: '12:00' }]);
+ok(r.status === 200, 'pátek + neděle: projde');
 r = await post([{ date: '2026-12-24', time: '9:00' }]);
 ok(r.status === 400, 'den mimo program: odmítnuto');
 r = await post([]);
@@ -149,15 +161,18 @@ d = await r.json();
 ok(d.count === 2 && d.total === 1000 && d.slots[0].date === '2026-12-13' && d.slots[1].time === '9:00', 'přehled ukáže 2 zaplacené tréninky a 1 000 Kč');
 r = await post([{ date: '2026-12-13', time: '12:00' }]);
 ok(r.status === 409, 'už zaplacený den znovu: odmítnuto');
-const rest = cfg.days.filter((x) => !['2026-12-13', '2026-12-15'].includes(x.date)).map((x) => ({ date: x.date, time: x.times[0] }));
-r = await post(rest.slice(0, 8));
-ok(r.status === 200, 'zbylých 8 tréninků projde (celkem 10)');
-sessions.at(-1).payment_status = 'paid';
-cfg.days.push({ date: '2027-01-05', times: ['9:00'] }); // jedenáctý den, aby šlo vyzkoušet maximum
-r = await post([{ date: '2027-01-05', time: '9:00' }]);
+r = await post([{ date: '2026-12-14', time: '9:00' }]);
 d = await r.json();
-ok(r.status === 400 && d.error === 'max', 'nad maximum 10 zaplacených: odmítnuto (max)');
-cfg.days.pop();
+ok(r.status === 409 && d.error === 'adjacent', 'den vedle už zaplaceného dne: odmítnuto (adjacent)');
+const rest = ['2026-12-17', '2026-12-20', '2026-12-22', '2026-12-27', '2026-12-29', '2026-12-31', '2027-01-03'].map((date) => ({ date, time: cfg.days.find((x) => x.date === date).times[0] }));
+r = await post(rest);
+ok(r.status === 200, 'zbylých 7 tréninků projde (celkem 9, víc se při pravidlu sousedních dnů nevejde)');
+sessions.at(-1).payment_status = 'paid';
+cfg.maxSessions = 9;
+r = await post([{ date: '2026-12-18', time: '9:00' }]);
+d = await r.json();
+ok(r.status === 400 && d.error === 'max', 'nad maximum zaplacených: odmítnuto (max)');
+cfg.maxSessions = 10;
 // druhý účet nevidí cizí platby
 r = await call(auth, '/api/login', { email: 'klient@x.cz', password: 'heslo1234' });
 const c2 = cookieOf(r);
@@ -200,7 +215,7 @@ const before = (await (await call(roster, '/api/roster', null, null, 'GET', { 'x
 sessions[0]._refunded = sessions[0].amount_total;
 r = await call(me, '/api/me', null, cookie, 'GET');
 d = await r.json();
-ok(d.count === 8 && d.total === 4000, 'po plném vrácení platby zmizí její dny z přehledu klienta');
+ok(d.count === 7 && d.total === 3500, 'po plném vrácení platby zmizí její dny z přehledu klienta');
 const after = (await (await call(roster, '/api/roster', null, null, 'GET', { 'x-admin-key': 'tajne-heslo' })).json()).participants.length;
 ok(after === before - 1, 'vrácená platba zmizí ze seznamu pro trenéry');
 r = await post([{ date: '2026-12-13', time: '12:00' }]);
@@ -208,7 +223,11 @@ ok(r.status === 200, 'uvolněný den jde koupit znovu');
 sessions[0]._refunded = 20000; // částečné vrácení se nepočítá jako zrušení
 r = await call(me, '/api/me', null, cookie, 'GET');
 d = await r.json();
-ok(d.count === 10, 'částečné vrácení den neuvolní');
+ok(d.count === 9, 'částečné vrácení den neuvolní');
+cfg.noAdjacentDays = false;
+r = await post([{ date: '2026-12-14', time: '9:00' }, { date: '2026-12-15', time: '16:00' }], c2, {});
+ok(r.status === 200, 'pravidlo sousedních dnů jde vypnout v configu (noAdjacentDays: false)');
+delete cfg.noAdjacentDays;
 
 /* ---- logout ---- */
 r = await call(auth, '/api/logout');

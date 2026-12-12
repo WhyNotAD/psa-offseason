@@ -122,6 +122,13 @@ export function slotLabel({ date, time }) {
   const d = new Date(date + 'T12:00:00Z');
   return `${WD[d.getUTCDay()]} ${d.getUTCDate()}. ${d.getUTCMonth() + 1}. ${time}`;
 }
+// Dva dny po sobě (např. čt a pá) nejdou kombinovat: den vedle už vybraného nebo zaplaceného je zablokovaný.
+export const dayDiff = (a, b) => Math.round((Date.parse(a + 'T12:00:00Z') - Date.parse(b + 'T12:00:00Z')) / 86400000);
+export const hasAdjacent = (dates) => {
+  const list = [...new Set(dates)];
+  return list.some((a) => list.some((b) => Math.abs(dayDiff(a, b)) === 1));
+};
+
 // metadata.slots = "2026-12-13_1200,2026-12-15_0900"
 export const slotKey = ({ date, time }) => {
   const [h, m] = time.split(':');

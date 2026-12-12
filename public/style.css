@@ -87,6 +87,8 @@ h1{font-size:34px;margin:12px 0 6px}
 .cal-day .m{display:flex;gap:3px;align-items:center;justify-content:center;min-height:9px;font-size:10px;font-weight:700;line-height:1;white-space:nowrap}
 .cal-day .m i{width:6px;height:6px;border-radius:50%;background:var(--gold);display:block}
 .cal-day:hover{border-color:#000}
+.cal-day.blocked{background:#efeeea;border-color:#efeeea;color:#aaa79f}
+.cal-day.blocked .m i{background:#cfcdc6}
 .cal-day.act{outline:2px solid #000;outline-offset:1px}
 .cal-day.sel{background:var(--gold);border-color:#000}
 .cal-day.sel .m{color:#000}
@@ -100,7 +102,7 @@ div.cal-day.off .m{font-weight:600;font-size:9px;letter-spacing:.04em;text-trans
 .panel .hint{margin:8px 0;color:var(--mut);font-size:14px;text-align:center}
 .panel .ph{display:flex;justify-content:space-between;align-items:baseline;margin-bottom:8px}
 .panel .ph span{font-size:12px;color:var(--mut)}
-.panel .times{display:grid;grid-template-columns:repeat(2,1fr);gap:8px}
+.panel .times{display:grid;grid-template-columns:repeat(3,1fr);gap:8px}
 .panel .slot{min-height:46px;text-align:center}
 .box{margin-top:16px}
 

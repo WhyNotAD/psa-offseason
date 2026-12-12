@@ -1,4 +1,4 @@
-import { env, json, loadConfig, stripe, slotLabel, slotKey, getUser, paidSlots, sameOrigin, isClosed } from '../lib/util.mjs';
+import { env, json, loadConfig, stripe, slotLabel, slotKey, getUser, paidSlots, sameOrigin, isClosed, hasAdjacent } from '../lib/util.mjs';
 
 export const config = { path: '/api/checkout' };
 
@@ -39,6 +39,7 @@ export default async (req) => {
       chosen.push({ date: s.date, time: s.time });
     }
     chosen.sort((a, b) => (a.date < b.date ? -1 : 1));
+    if (cfg.noAdjacentDays !== false && hasAdjacent([...paidDates, ...chosen.map((c) => c.date)])) return json({ error: 'adjacent' }, 409);
 
     const n = chosen.length;
     const origin = new URL(req.url).origin;

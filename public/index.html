@@ -50,6 +50,11 @@ const isClosed=d=>nowMs()>=cutoffMs(d,cfg.cutoffHour??20);
 
 let cfg,me=null,paid={},paidCount=0,sel={},btns=[],R={},busy=false;
 const maxLeft=()=>Math.max(0,cfg.maxSessions-paidCount);
+// Dva dny po sobě nejdou kombinovat: den vedle vybraného nebo zaplaceného je zablokovaný.
+const shift=(d,n)=>{const t=new Date(d+'T12:00:00Z');t.setUTCDate(t.getUTCDate()+n);return t.toISOString().slice(0,10)};
+const noAdj=()=>cfg.noAdjacentDays!==false;
+const taken=d=>sel[d]!==undefined||paid[d]!==undefined;
+const blocked=d=>noAdj()&&!taken(d)&&(taken(shift(d,-1))||taken(shift(d,1)));
 
 function refresh(){
   const n=Object.keys(sel).length;
@@ -57,13 +62,14 @@ function refresh(){
     const on=sel[x.date]===x.time;
     x.b.setAttribute('aria-pressed',on?'true':'false');
     x.b.classList.toggle('on',on);
-    x.b.disabled=!!paid[x.date]||(sel[x.date]===undefined&&n>=maxLeft());
+    x.b.disabled=!!paid[x.date]||(sel[x.date]===undefined&&(n>=maxLeft()||blocked(x.date)));
   }
   for(const d in cells){
     const x=cells[d],t=paid[d]||sel[d];
-    x.c.classList.toggle('paid',!!paid[d]);x.c.classList.toggle('sel',!paid[d]&&sel[d]!==undefined);x.c.classList.toggle('act',d===active);
+    x.c.classList.toggle('paid',!!paid[d]);x.c.classList.toggle('sel',!paid[d]&&sel[d]!==undefined);x.c.classList.toggle('act',d===active);x.c.classList.toggle('blocked',blocked(d));
     if(t){x.dots.replaceChildren((paid[d]?'✓ ':'')+t)}else if(x.dots.firstChild===null||x.dots.firstChild.nodeType===3){x.dots.replaceChildren(...Array.from({length:x.n},()=>h('i',null)))}
   }
+  if(R.note)R.note.textContent=active&&blocked(active)?'Tenhle den nejde vybrat, protože máš trénink den před nebo po.':'';
   R.list.replaceChildren(...Object.keys(sel).sort().map(d=>h('li',null,wday(d)+' '+fmt(d)+' v '+sel[d])));
   R.empty.style.display=n?'none':'';
   R.cnt.textContent=n+' '+plural(n);
@@ -78,6 +84,7 @@ function pick(date,time){
   R.keepMsg=false;R.msg.className='msg';
   if(sel[date]===time)delete sel[date];
   else{
+    if(sel[date]===undefined&&blocked(date)){toast('Nejde vybrat dva dny po sobě.');return}
     if(sel[date]===undefined&&Object.keys(sel).length>=maxLeft()){toast('Maximum je '+cfg.maxSessions+' tréninků.');return}
     sel[date]=time;
   }
@@ -99,7 +106,7 @@ async function pay(){
     const d=await r.json().catch(()=>({}));
     if(r.status===401){try{sessionStorage.setItem('psa_sel',JSON.stringify(sel))}catch(e){}location.href='/login.html?next=/';return}
     if(!r.ok||!d.url){
-      const m={already_paid:'Některý z vybraných dnů už máš zaplacený. Obnov stránku.',max:'Překročil bys maximum '+cfg.maxSessions+' tréninků.',invalid_slot:'Některý termín už neplatí. Obnov stránku.',closed:'Některý z dnů se už zavřel (uzávěrka je den předem v '+(cfg.cutoffHour??20)+':00). Obnov stránku.',terms:'Potvrď prosím souhlas s podmínkami.'}[d.error];
+      const m={already_paid:'Některý z vybraných dnů už máš zaplacený. Obnov stránku.',max:'Překročil bys maximum '+cfg.maxSessions+' tréninků.',invalid_slot:'Některý termín už neplatí. Obnov stránku.',closed:'Některý z dnů se už zavřel (uzávěrka je den předem v '+(cfg.cutoffHour??20)+':00). Obnov stránku.',terms:'Potvrď prosím souhlas s podmínkami.',adjacent:'Nejde kombinovat dva dny po sobě. Uprav výběr a zkus to znovu.'}[d.error];
       throw new Error(m||'chyba');
     }
     location.href=d.url;
@@ -120,6 +127,7 @@ function renderPanel(){
   const day=cfg.days.find(d=>d.date===active);
   const t=parse(active);
   box.replaceChildren(h('div',{class:'ph'},h('b',null,WDLONG[t.getDay()]+' '+fmt(active)),h('span',null,'vyber čas')),
+    R.note=h('p',{class:'hint'}),
     h('div',{class:'times'},day.times.map(time=>{
       const isPaid=paid[active]===time;
       const b=h('button',{class:'slot'+(isPaid?' paid':''),type:'button','aria-pressed':'false',onclick:()=>pick(active,time)},time,isPaid?h('span',{class:'tag'},'zaplaceno ✓'):null);
@@ -135,7 +143,7 @@ function build(){
     h('h1',null,cfg.title),
     h('p',{class:'sub'},cfg.subtitle),
     cfg.location?h('p',{class:'loc'},'📍 '+cfg.location):null,
-    h('p',{class:'facts'},money(cfg.price)+' / trénink · 1 trénink za den · max. '+cfg.maxSessions)
+    h('p',{class:'facts'},money(cfg.price)+' / trénink · 1 trénink za den · '+(noAdj()?'ne dva dny po sobě · ':'')+'max. '+cfg.maxSessions)
   ].filter(Boolean));
   const real=cfg.days.filter(d=>d.times&&d.times.length).slice().sort((a,b)=>a.date<b.date?-1:1);
   if(!real.length)w.append(h('p',{class:'empty'},'Termíny se připravují.'));
@@ -164,7 +172,7 @@ function build(){
       }
       cal.append(h('div',{class:'cmonth'},MONTHS[first.getMonth()]+' '+first.getFullYear()),grid);
     }
-    w.append(cal,R.panel=h('div',{class:'panel'}),h('p',{class:'fine'},'Den se zavírá '+(cfg.cutoffHour??20)+':00 den předem. Šedé dny jsou volno nebo už zavřené.'));
+    w.append(cal,R.panel=h('div',{class:'panel'}),h('p',{class:'fine'},'Den se zavírá '+(cfg.cutoffHour??20)+':00 den předem. Šedé dny jsou volno, zavřené nebo vedle dne, který už máš vybraný (dva dny po sobě nejdou).'));
   }
   R.list=h('ul',{class:'chosen'});
   R.empty=h('p',{class:'empty'},'Zatím nic nevybráno.');
@@ -183,7 +191,7 @@ function build(){
       sessionStorage.removeItem('psa_sel');
       for(const [d,t] of Object.entries(saved)){
         const day=cfg.days.find(x=>x.date===d);
-        if(day&&day.times.includes(t)&&!paid[d]&&!isClosed(d)&&Object.keys(sel).length<maxLeft())sel[d]=t;
+        if(day&&day.times.includes(t)&&!paid[d]&&!isClosed(d)&&!blocked(d)&&Object.keys(sel).length<maxLeft())sel[d]=t;
       }
     }
   }catch(e){}
