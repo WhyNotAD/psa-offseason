@@ -2,6 +2,8 @@
 import { readFileSync } from 'node:fs';
 
 const cfg = JSON.parse(readFileSync(new URL('../public/config.json', import.meta.url)));
+const liveCutoffHour = cfg.cutoffHour;
+cfg.cutoffHour = 24; // testy uzávěrky běží s půlnoční uzávěrkou; ostrý config ji nemá
 cfg.noAdjacentDays = true; // v ostrém configu je pravidlo sousedních dnů vypnuté, tady ho testujeme zapnuté
 process.env.STRIPE_SECRET_KEY = 'sk_test_fake';
 process.env.ADMIN_KEY = 'tajne-heslo';
@@ -195,7 +197,7 @@ ok(r.status === 200 && d.participants.length === 2 && d.participants[0].name ===
 r = await post([{ date: '2026-12-20', time: '12:00' }], c2, {});
 ok(r.status === 200, 'bez podmínek v configu se souhlas nevyžaduje');
 ok(util.cutoffMs('2026-12-13', 20) === Date.parse('2026-12-12T19:00:00Z'), 'uzávěrka 13. 12.: 12. 12. ve 20:00 pražského času (zima = 19:00 UTC)');
-ok(cfg.cutoffHour === 24, 'ostrý config: uzávěrka o půlnoci');
+ok(liveCutoffHour === null, 'ostrý config: bez uzávěrky (cutoffHour: null)');
 ok(util.cutoffMs('2026-12-13', 24) === Date.parse('2026-12-12T23:00:00Z'), 'uzávěrka o půlnoci 13. 12.: 0:00 pražského času (zima = 23:00 UTC předchozího dne)');
 ok(util.cutoffMs('2027-07-02', 24) === Date.parse('2027-07-01T22:00:00Z'), 'půlnoční uzávěrka v létě: 22:00 UTC');
 ok(util.cutoffMs('2027-07-02', 20) === Date.parse('2027-07-01T18:00:00Z'), 'uzávěrka v létě: letní čas (18:00 UTC)');
@@ -234,6 +236,18 @@ r = await post([{ date: '2026-12-14', time: '9:00' }, { date: '2026-12-15', time
 ok(r.status === 200, 'pravidlo sousedních dnů jde vypnout v configu (noAdjacentDays: false)');
 ok(JSON.parse(readFileSync(new URL('../public/config.json', import.meta.url))).noAdjacentDays === false, 'ostrý config má pravidlo sousedních dnů vypnuté');
 cfg.noAdjacentDays = true;
+
+/* ---- bez uzávěrky (cutoffHour: null) ---- */
+cfg.cutoffHour = null;
+util.__setClock(() => Date.parse('2026-12-14T12:00:00Z'));
+ok(util.isClosed(cfg, '2026-12-13') === false, 'bez uzávěrky: proběhlý den není zavřený');
+r = await post([{ date: '2026-12-13', time: '12:00' }], c2, {});
+ok(r.status === 200, 'bez uzávěrky: jde koupit den, který už proběhl');
+cfg.cutoffHour = 24;
+r = await post([{ date: '2026-12-13', time: '12:00' }], c2, {});
+d = await r.json();
+ok(r.status === 409 && d.error === 'closed', 'se zapnutou uzávěrkou ten samý den nejde koupit');
+util.__setClock(() => Date.parse('2026-12-10T10:00:00Z'));
 
 /* ---- logout ---- */
 r = await call(auth, '/api/logout');

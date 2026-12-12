@@ -182,7 +182,8 @@ export function cutoffMs(date, hour = 20) {
   const o2 = pragueOffsetMin(guess - o1 * 60000);
   return guess - o2 * 60000;
 }
-export const isClosed = (cfg, date, at = now()) => at >= cutoffMs(date, cfg.cutoffHour ?? 20);
+// cutoffHour: null = bez uzávěrky (jde objednat i den, který už proběhl).
+export const isClosed = (cfg, date, at = now()) => cfg.cutoffHour !== null && at >= cutoffMs(date, cfg.cutoffHour ?? 20);
 
 // Plně vrácená platba už se nepočítá (Checkout Session zůstává „paid“ i po vrácení peněz).
 export function isRefunded(s) {

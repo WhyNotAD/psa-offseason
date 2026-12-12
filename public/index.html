@@ -46,7 +46,8 @@ function cutoffMs(date,hour){
   const g=Date.UTC(y,m-1,d-1,hour,0),o1=pragueOff(g),o2=pragueOff(g-o1*60000);
   return g-o2*60000;
 }
-const isClosed=d=>nowMs()>=cutoffMs(d,cfg.cutoffHour??20);
+const noCutoff=()=>cfg.cutoffHour===null;
+const isClosed=d=>!noCutoff()&&nowMs()>=cutoffMs(d,cfg.cutoffHour??20);
 const cutLabel=()=>(cfg.cutoffHour??20)>=24?'o půlnoci před dnem tréninku':'den předem v '+(cfg.cutoffHour??20)+':00';
 
 let cfg,me=null,paid={},paidCount=0,sel={},btns=[],R={},busy=false;
@@ -173,7 +174,7 @@ function build(){
       }
       cal.append(h('div',{class:'cmonth'},MONTHS[first.getMonth()]+' '+first.getFullYear()),grid);
     }
-    w.append(cal,R.panel=h('div',{class:'panel'}),h('p',{class:'fine'},'Uzávěrka dne: '+cutLabel()+'. Šedé dny jsou volno nebo už zavřené.'+(noAdj()?' Dva dny po sobě nejdou vybrat.':'')));
+    w.append(cal,R.panel=h('div',{class:'panel'}),h('p',{class:'fine'},(noCutoff()?'Šedé dny jsou volno.':'Uzávěrka dne: '+cutLabel()+'. Šedé dny jsou volno nebo už zavřené.')+(noAdj()?' Dva dny po sobě nejdou vybrat.':'')));
   }
   R.list=h('ul',{class:'chosen'});
   R.empty=h('p',{class:'empty'},'Zatím nic nevybráno.');

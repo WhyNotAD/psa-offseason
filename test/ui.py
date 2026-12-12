@@ -28,6 +28,16 @@ try:
             return pg.locator(f'button.cal-day[aria-label="{label}"]')
         ok(pg.locator('.nav').inner_text().startswith('Přihlásit'), 'nepřihlášený vidí odkaz Přihlásit se / Registrace')
         ok(cell('středa 16. 12.').count() == 1 and cell('středa 30. 12.').count() == 1, 'kalendář obsahuje středy 16. 12. a 30. 12.')
+        # bez uzávěrky jde vybrat i den, který už proběhl
+        late = ctx.new_page()
+        late.add_init_script('window.__psaNow = () => Date.parse("2026-12-20T10:00:00Z")')
+        late.route('**/fonts.googleapis.com/**', lambda r: r.abort())
+        late.route('**/fonts.gstatic.com/**', lambda r: r.abort())
+        late.goto(base + '/')
+        late.wait_for_selector('.cal-day')
+        ok(late.locator('button.cal-day[aria-label="neděle 13. 12."]').count() == 1 and late.locator('.cal-day.closed').count() == 0, 'bez uzávěrky: proběhlý den 13. 12. jde pořád vybrat')
+        ok('Uzávěrka' not in late.locator('body').inner_text(), 'bez uzávěrky: stránka o uzávěrce nepíše')
+        late.close()
         # výběr 3 termínů bez přihlášení
         def pick(label, t):
             cell(label).click(); pg.locator('.panel .slot').nth(t).click()
