@@ -47,6 +47,7 @@ function cutoffMs(date,hour){
   return g-o2*60000;
 }
 const isClosed=d=>nowMs()>=cutoffMs(d,cfg.cutoffHour??20);
+const cutLabel=()=>(cfg.cutoffHour??20)>=24?'o půlnoci před dnem tréninku':'den předem v '+(cfg.cutoffHour??20)+':00';
 
 let cfg,me=null,paid={},paidCount=0,sel={},btns=[],R={},busy=false;
 const maxLeft=()=>Math.max(0,cfg.maxSessions-paidCount);
@@ -106,7 +107,7 @@ async function pay(){
     const d=await r.json().catch(()=>({}));
     if(r.status===401){try{sessionStorage.setItem('psa_sel',JSON.stringify(sel))}catch(e){}location.href='/login.html?next=/';return}
     if(!r.ok||!d.url){
-      const m={already_paid:'Některý z vybraných dnů už máš zaplacený. Obnov stránku.',max:'Překročil bys maximum '+cfg.maxSessions+' tréninků.',invalid_slot:'Některý termín už neplatí. Obnov stránku.',closed:'Některý z dnů se už zavřel (uzávěrka je den předem v '+(cfg.cutoffHour??20)+':00). Obnov stránku.',terms:'Potvrď prosím souhlas s podmínkami.',adjacent:'Nejde kombinovat dva dny po sobě. Uprav výběr a zkus to znovu.'}[d.error];
+      const m={already_paid:'Některý z vybraných dnů už máš zaplacený. Obnov stránku.',max:'Překročil bys maximum '+cfg.maxSessions+' tréninků.',invalid_slot:'Některý termín už neplatí. Obnov stránku.',closed:'Některý z dnů se už zavřel (uzávěrka je '+cutLabel()+'). Obnov stránku.',terms:'Potvrď prosím souhlas s podmínkami.',adjacent:'Nejde kombinovat dva dny po sobě. Uprav výběr a zkus to znovu.'}[d.error];
       throw new Error(m||'chyba');
     }
     location.href=d.url;
@@ -172,7 +173,7 @@ function build(){
       }
       cal.append(h('div',{class:'cmonth'},MONTHS[first.getMonth()]+' '+first.getFullYear()),grid);
     }
-    w.append(cal,R.panel=h('div',{class:'panel'}),h('p',{class:'fine'},'Den se zavírá '+(cfg.cutoffHour??20)+':00 den předem. Šedé dny jsou volno nebo už zavřené.'+(noAdj()?' Dva dny po sobě nejdou vybrat.':'')));
+    w.append(cal,R.panel=h('div',{class:'panel'}),h('p',{class:'fine'},'Uzávěrka dne: '+cutLabel()+'. Šedé dny jsou volno nebo už zavřené.'+(noAdj()?' Dva dny po sobě nejdou vybrat.':'')));
   }
   R.list=h('ul',{class:'chosen'});
   R.empty=h('p',{class:'empty'},'Zatím nic nevybráno.');
