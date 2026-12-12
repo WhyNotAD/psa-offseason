@@ -8,7 +8,7 @@
   "price": 500,
   "currency": "czk",
   "maxSessions": 10,
-  "cutoffHour": 20,
+  "cutoffHour": 24,
   "prices": {
     "1": "price_1Ul3DKRwNkt0qv5XU4PisFZI",
     "2": "price_1Ul3DNRwNkt0qv5XiKPnMH5k",

@@ -32,7 +32,7 @@ Klíče nikdy nedávej do repa ani do chatu.
 
 ## Uzávěrka, podmínky, vrácení peněz
 
-- **Uzávěrka dne**: `cutoffHour` v `config.json` (výchozí 20 = den předem ve 20:00 pražského času). Hlídá to stránka i server.
+- **Uzávěrka dne**: `cutoffHour` v `config.json` (výchozí 20 = den předem ve 20:00 pražského času; 24 = o půlnoci před dnem tréninku). Hlídá to stránka i server.
 - **Podmínky** (nepovinné): přidej do `config.json` klíč `"terms": "text podmínek"` a před platbou se objeví zaškrtávátko se souhlasem. Bez klíče se nic nezobrazuje.
 - **Místo konání** (nepovinné): `"location"` v `config.json`, prázdné = nezobrazuje se.
 - **Vrácení peněz**: plně vrácená platba ve Stripe se přestane počítat (klientovi zmizí z přehledu, uvolní se den, zmizí ze seznamu pro trenéry). Částečné vrácení nic neuvolní.
