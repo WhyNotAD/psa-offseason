@@ -2,6 +2,7 @@
 import { readFileSync } from 'node:fs';
 
 const cfg = JSON.parse(readFileSync(new URL('../public/config.json', import.meta.url)));
+cfg.noAdjacentDays = true; // v ostrém configu je pravidlo sousedních dnů vypnuté, tady ho testujeme zapnuté
 process.env.STRIPE_SECRET_KEY = 'sk_test_fake';
 process.env.ADMIN_KEY = 'tajne-heslo';
 process.env.SESSION_SECRET = 'testovaci-tajemstvi-aspon-16-znaku';
@@ -227,7 +228,8 @@ ok(d.count === 9, 'částečné vrácení den neuvolní');
 cfg.noAdjacentDays = false;
 r = await post([{ date: '2026-12-14', time: '9:00' }, { date: '2026-12-15', time: '16:00' }], c2, {});
 ok(r.status === 200, 'pravidlo sousedních dnů jde vypnout v configu (noAdjacentDays: false)');
-delete cfg.noAdjacentDays;
+ok(JSON.parse(readFileSync(new URL('../public/config.json', import.meta.url))).noAdjacentDays === false, 'ostrý config má pravidlo sousedních dnů vypnuté');
+cfg.noAdjacentDays = true;
 
 /* ---- logout ---- */
 r = await call(auth, '/api/logout');
