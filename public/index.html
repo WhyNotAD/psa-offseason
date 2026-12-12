@@ -172,7 +172,7 @@ function build(){
       }
       cal.append(h('div',{class:'cmonth'},MONTHS[first.getMonth()]+' '+first.getFullYear()),grid);
     }
-    w.append(cal,R.panel=h('div',{class:'panel'}),h('p',{class:'fine'},'Den se zavírá '+(cfg.cutoffHour??20)+':00 den předem. Šedé dny jsou volno, zavřené nebo vedle dne, který už máš vybraný (dva dny po sobě nejdou).'));
+    w.append(cal,R.panel=h('div',{class:'panel'}),h('p',{class:'fine'},'Den se zavírá '+(cfg.cutoffHour??20)+':00 den předem. Šedé dny jsou volno nebo už zavřené.'+(noAdj()?' Dva dny po sobě nejdou vybrat.':'')));
   }
   R.list=h('ul',{class:'chosen'});
   R.empty=h('p',{class:'empty'},'Zatím nic nevybráno.');
