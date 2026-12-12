@@ -29,8 +29,17 @@ try:
         def pick(d, t):
             pg.locator('button.cal-day').nth(d).click(); pg.locator('.panel .slot').nth(t).click()
         pick(0, 0)   # ne 13.12. 12:00
-        pick(1, 1)   # út 15.12. 17:00
-        pick(2, 0)   # čt 17.12. 9:00
+        ok(pg.locator('button.cal-day').nth(1).evaluate('e => e.classList.contains("blocked")'), 'po výběru 13.12. je pondělí 14.12. zablokované')
+        pg.locator('button.cal-day').nth(1).click()
+        ok(pg.locator('.panel .slot').count() == 3 and all(pg.locator('.panel .slot').nth(i).is_disabled() for i in range(3)), 'zablokovaný den: všechny tři časy jsou nevybratelné')
+        ok('nejde vybrat' in pg.locator('.panel .hint').inner_text(), 'zablokovaný den vysvětlí proč')
+        pick(2, 1)   # út 15.12. 16:00
+        pick(3, 0)   # čt 17.12. 9:00
+        ok(pg.locator('button.cal-day').nth(4).evaluate('e => e.classList.contains("blocked")'), 'po výběru 17.12. je pátek 18.12. zablokovaný')
+        ok(pg.locator('button.cal-day').nth(5).evaluate('e => !e.classList.contains("blocked")'), 'neděle 20.12. (sobota mezi) zůstává volná')
+        pg.locator('button.cal-day').nth(3).click(); pg.locator('.panel .slot').nth(0).click()   # odznačit 17.12.
+        ok(pg.locator('button.cal-day').nth(4).evaluate('e => !e.classList.contains("blocked")'), 'po odznačení 17.12. je pátek zase volný')
+        pick(3, 0)   # čt 17.12. 9:00 znovu
         ok('1 500' in pg.locator('.tot').inner_text().replace(' ', ' ').replace('\n', ' '), 'cena 3 × 500 = 1 500 Kč')
         ok(pg.locator('#tc').count() == 0, 'podmínky jsou vypnuté (nejsou v configu)')
         pg.locator('.bar .btn').click()

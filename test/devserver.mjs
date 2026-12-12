@@ -6,6 +6,7 @@ import { fileURLToPath } from 'node:url';
 
 const root = fileURLToPath(new URL('../public/', import.meta.url));
 const cfg = JSON.parse(readFileSync(root + 'config.json'));
+cfg.noAdjacentDays = true; // test prohlížeče běží se zapnutým pravidlem sousedních dnů
 process.env.STRIPE_SECRET_KEY = 'sk_test_fake';
 process.env.ADMIN_KEY = 'tajne-heslo';
 process.env.SESSION_SECRET = 'testovaci-tajemstvi-aspon-16-znaku';
@@ -77,6 +78,7 @@ const srv = http.createServer(async (req, res) => {
     const sc = r.headers.getSetCookie?.(); if (sc?.length) h['set-cookie'] = sc;
     res.writeHead(r.status, h); return res.end(Buffer.from(await r.arrayBuffer()));
   }
+  if (url.pathname === '/config.json') { res.writeHead(200, { 'content-type': 'application/json' }); return res.end(JSON.stringify(cfg)); }
   let f = join(root, url.pathname === '/' ? 'index.html' : url.pathname);
   if (!f.startsWith(root) || !existsSync(f)) { res.writeHead(404); return res.end('nenalezeno'); }
   res.writeHead(200, { 'content-type': types[extname(f)] || 'application/octet-stream' });
