@@ -52,7 +52,7 @@ input[type=email],input[type=password],input[type=text],input[type=tel]{backgrou
 .nav a{color:var(--text);font-weight:600}
 .linkbtn{background:none;border:0;color:var(--mut);text-decoration:underline;cursor:pointer;font:inherit;padding:0}
 .narrow{max-width:460px}
-.tabs{display:grid;grid-template-columns:1fr 1fr;gap:6px;margin:14px 0 6px}
+.tabs{display:grid;grid-auto-flow:column;grid-auto-columns:1fr;gap:6px;margin:14px 0 6px}
 .tabs button{appearance:none;border:1.5px solid #bdb9ad;background:#fff;color:var(--text);border-radius:10px;padding:10px;font:inherit;font-weight:600;cursor:pointer}
 .tabs button[aria-selected=true]{background:var(--gold);border-color:#000;color:var(--ink)}
 .slot .tag{display:block;font-size:12px;font-weight:600;color:var(--ok)}
@@ -113,3 +113,12 @@ div.cal-day.off .m{font-weight:600;font-size:9px;letter-spacing:.04em;text-trans
 .terms summary{cursor:pointer;text-decoration:underline}
 .terms p{margin:6px 0 0;line-height:1.45}
 div.cal-day.closed .m{font-size:9px}
+/* admin: kalendář s přehledem lidí při najetí na den */
+.tip{position:fixed;z-index:20;width:max-content;max-width:min(300px,calc(100vw - 16px));background:#111;color:#fff;border-radius:12px;padding:10px 12px;font-size:13px;line-height:1.35;box-shadow:0 8px 24px rgba(0,0,0,.28);pointer-events:none}
+.dh{font-weight:700;margin-bottom:4px}
+.dt{display:flex;gap:10px;margin-top:6px}
+.dt b{min-width:44px}
+.tip .dt b{color:var(--gold)}
+.dt ul{margin:0;padding:0;list-style:none}
+.dt li{padding:1px 0}
+.dpanel .hint{margin:8px 0}
