@@ -57,3 +57,10 @@ python3 test/ui.py     # celý tok v prohlížeči (Playwright)
 node test/devserver.mjs  # lokální server s falešným Stripe
 ```
 
+## Zabezpečení
+
+- **Hesla**: v databázi (Stripe) je jen scrypt hash se solí, nikdy heslo samotné.
+- **Přihlášení**: podepsaná cookie (HttpOnly, Secure, SameSite). Platí 10 minut od poslední aktivity, nejdéle 24 hodin. Stránka při aktivitě volá `/api/keepalive`, po 10 minutách bez pohybu odhlásí (`public/idle.js`). Admin po 10 minutách nečinnosti zapomene heslo i seznam.
+- **Hlavičky** (`netlify.toml`): přísná CSP (jen vlastní skripty, žádný inline skript, proto jsou skripty v `public/*.js`), `X-Frame-Options: DENY`, HSTS, `nosniff`, Referrer-Policy, Permissions-Policy.
+- **Hádání hesel**: přihlášení, platba a admin seznam mají omezení 20 požadavků za minutu z jedné IP (Netlify `rateLimit` v configu funkce).
+- **Tajemství** (`STRIPE_SECRET_KEY`, `SESSION_SECRET`, `ADMIN_KEY`) jsou jen v Netlify, nikdy v repu. `ADMIN_KEY` ať je dlouhé (aspoň 12 znaků).

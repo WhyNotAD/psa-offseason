@@ -11,6 +11,12 @@ process.env.STRIPE_SECRET_KEY = 'sk_test_fake';
 process.env.ADMIN_KEY = 'tajne-heslo';
 process.env.SESSION_SECRET = 'testovaci-tajemstvi-aspon-16-znaku';
 
+// Stejné bezpečnostní hlavičky jako na Netlify (z netlify.toml), aby test v prohlížeči chytil porušení CSP.
+const secHeaders = {};
+for (const block of readFileSync(fileURLToPath(new URL('../netlify.toml', import.meta.url)), 'utf8').split('[[headers]]')) {
+  if (!/for\s*=\s*"\/\*"/.test(block)) continue;
+  for (const m of block.matchAll(/^\s*([A-Za-z-]+)\s*=\s*"(.*)"\s*$/gm)) if (m[1] !== 'for') secHeaders[m[1].toLowerCase()] = m[2];
+}
 const customers = [], sessions = [];
 let seq = 1;
 function parseForm(body) {
@@ -56,7 +62,7 @@ globalThis.fetch = async (url, init = {}) => {
 };
 
 const fns = {};
-for (const f of ['auth', 'me', 'checkout', 'roster']) {
+for (const f of ['auth', 'me', 'checkout', 'roster', 'session']) {
   const mod = await import(`../netlify/functions/${f}.mjs`);
   for (const path of [].concat(mod.config.path)) fns[path] = mod.default;
 }
@@ -81,7 +87,7 @@ const srv = http.createServer(async (req, res) => {
   if (url.pathname === '/config.json') { res.writeHead(200, { 'content-type': 'application/json' }); return res.end(JSON.stringify(cfg)); }
   let f = join(root, url.pathname === '/' ? 'index.html' : url.pathname);
   if (!f.startsWith(root) || !existsSync(f)) { res.writeHead(404); return res.end('nenalezeno'); }
-  res.writeHead(200, { 'content-type': types[extname(f)] || 'application/octet-stream' });
+  res.writeHead(200, { ...secHeaders, 'content-type': types[extname(f)] || 'application/octet-stream' });
   res.end(readFileSync(f));
 });
 srv.listen(0, '127.0.0.1', () => { PORT = srv.address().port; console.log('PORT=' + PORT); });

@@ -1,4 +1,4 @@
-import { json, loadConfig, getUser, paidSlots } from '../lib/util.mjs';
+import { json, loadConfig, getUser, paidSlots, refreshSession } from '../lib/util.mjs';
 
 export const config = { path: '/api/me' };
 
@@ -9,7 +9,7 @@ export default async (req) => {
   try {
     const cfg = await loadConfig(req);
     const slots = await paidSlots(user.id, cfg.id);
-    return json({ user, slots, count: slots.length, total: slots.length * cfg.price, max: cfg.maxSessions });
+    return json({ user, slots, count: slots.length, total: slots.length * cfg.price, max: cfg.maxSessions }, 200, { 'set-cookie': refreshSession(req) });
   } catch (e) {
     console.error('me', e.message);
     return json({ error: 'server' }, 502);
