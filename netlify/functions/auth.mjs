@@ -1,6 +1,7 @@
 import { json, stripe, hashPassword, verifyPassword, sessionCookie, clearCookie, getUser, publicUser, sameOrigin } from '../lib/util.mjs';
 
-export const config = { path: ['/api/register', '/api/login', '/api/logout'] };
+// Omezení počtu pokusů (hádání hesel): max. 20 požadavků za minutu z jedné IP.
+export const config = { path: ['/api/register', '/api/login', '/api/logout'], rateLimit: { windowLimit: 20, windowSize: 60, aggregateBy: ['ip', 'domain'] } };
 
 const emailOk = (e) => /^[^@\s]+@[^@\s]+\.[^@\s]+$/.test(e) && e.length <= 120;
 

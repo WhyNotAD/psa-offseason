@@ -1,6 +1,7 @@
 import { json, loadConfig, stripe, parseSlots, safeEq, env, isRefunded } from '../lib/util.mjs';
 
-export const config = { path: '/api/roster' };
+// Omezení počtu pokusů (hádání admin hesla): max. 20 požadavků za minutu z jedné IP.
+export const config = { path: '/api/roster', rateLimit: { windowLimit: 20, windowSize: 60, aggregateBy: ['ip', 'domain'] } };
 
 // Seznam zaplacených přihlášek pro trenéry. Chráněno heslem z env proměnné ADMIN_KEY.
 export default async (req) => {

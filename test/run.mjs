@@ -1,5 +1,6 @@
 // Lokální test funkcí s falešným (stavovým) Stripe. Spuštění: node test/run.mjs
 import { readFileSync } from 'node:fs';
+import { createHmac } from 'node:crypto';
 
 const cfg = JSON.parse(readFileSync(new URL('../public/config.json', import.meta.url)));
 const liveCutoffHour = cfg.cutoffHour;
@@ -71,6 +72,7 @@ const auth = (await import('../netlify/functions/auth.mjs')).default;
 const me = (await import('../netlify/functions/me.mjs')).default;
 const checkout = (await import('../netlify/functions/checkout.mjs')).default;
 const roster = (await import('../netlify/functions/roster.mjs')).default;
+const keepalive = (await import('../netlify/functions/session.mjs')).default;
 const util = await import('../netlify/lib/util.mjs');
 util.__setClock(() => Date.parse('2026-12-10T10:00:00Z'));
 
@@ -114,6 +116,64 @@ ok(r.status === 401, 'podvržená cookie: 401');
 r = await call(me, '/api/me', null, cookie, 'GET');
 d = await r.json();
 ok(r.status === 200 && d.user.name === 'Honza Novák' && d.count === 0, '/api/me po loginu: prázdný přehled');
+
+/* ---- přihlášení vyprší po 10 minutách nečinnosti ---- */
+ok(/Max-Age=600(;|$)/.test(r.headers.get('set-cookie') || ''), '/api/me posune cookie (platí 10 minut od poslední aktivity)');
+const t0 = Date.now();
+const at = (min) => util.__setSessionClock(() => t0 + min * 60000);
+at(9);
+r = await call(me, '/api/me', null, cookie, 'GET');
+ok(r.status === 200, 'po 9 minutách nečinnosti je přihlášení pořád platné');
+r = await call(keepalive, '/api/keepalive', null, cookie);
+ok(r.status === 200 && /Max-Age=600/.test(r.headers.get('set-cookie')), 'keepalive v 9. minutě přihlášení prodlouží');
+const ck9 = cookieOf(r);
+at(18);
+r = await call(me, '/api/me', null, ck9, 'GET');
+ok(r.status === 200, 'prodloužené přihlášení platí i v 18. minutě (9 min od poslední aktivity)');
+r = await call(me, '/api/me', null, cookie, 'GET');
+ok(r.status === 401, 'původní cookie bez prodloužení je v 18. minutě mrtvá');
+at(19.5);
+r = await call(me, '/api/me', null, ck9, 'GET');
+ok(r.status === 401, 'po 10 minutách bez aktivity: 401');
+r = await call(keepalive, '/api/keepalive', null, ck9);
+ok(r.status === 401 && /Max-Age=0/.test(r.headers.get('set-cookie')), 'keepalive po vypršení: 401 a smaže cookie');
+r = await call(keepalive, '/api/keepalive', null, null);
+ok(r.status === 401, 'keepalive bez přihlášení: 401');
+r = await call(keepalive, '/api/keepalive', null, ck9, 'POST', { origin: 'https://evil.test' });
+ok(r.status === 403, 'keepalive z cizího webu: odmítnuto');
+let ck = cookie, k = 1;
+for (; k <= 200; k++) {
+  at(k * 9);
+  const rr = await call(keepalive, '/api/keepalive', null, ck);
+  if (rr.status !== 200) break;
+  ck = cookieOf(rr);
+}
+ok(k === 161, 'průběžně prodlužované přihlášení skončí nejpozději po 24 hodinách (skončilo po ' + (k - 1) * 9 + ' min)');
+util.__setSessionClock();
+{
+  const payload = Buffer.from(JSON.stringify({ c: customers[0].id, e: Math.floor(Date.now() / 1000) + 86400 })).toString('base64url');
+  const sig = createHmac('sha256', process.env.SESSION_SECRET).update(payload).digest('base64url');
+  r = await call(me, '/api/me', null, 'psa_session=' + payload + '.' + sig, 'GET');
+  ok(r.status === 401, 'starý formát cookie (bez času aktivity) už neplatí');
+}
+r = await call(me, '/api/me', null, cookie, 'GET');
+ok(r.status === 200, 'po návratu hodin je původní přihlášení zase platné (test nic nerozbil)');
+
+/* ---- stránky a hlavičky ---- */
+for (const f of ['index', 'ucet', 'admin', 'login']) {
+  ok(!/<script(?![^>]*\bsrc=)[^>]*>/.test(readFileSync(new URL(`../public/${f}.html`, import.meta.url), 'utf8')), `${f}.html nemá inline skript (CSP script-src 'self')`);
+}
+{
+  const toml = readFileSync(new URL('../netlify.toml', import.meta.url), 'utf8');
+  const csp = (toml.match(/Content-Security-Policy = "(.*)"/) || [])[1] || '';
+  ok(/script-src 'self';/.test(csp) && !/script-src[^;]*unsafe/.test(csp), 'CSP povoluje jen vlastní skripty (bez unsafe-inline/eval)');
+  ok(/frame-ancestors 'none'/.test(csp) && /object-src 'none'/.test(csp) && /base-uri 'none'/.test(csp), 'CSP: žádné vkládání do cizích rámů, žádné objekty, pevný base');
+  ok(/X-Frame-Options = "DENY"/.test(toml) && /X-Content-Type-Options = "nosniff"/.test(toml) && /Strict-Transport-Security/.test(toml), 'hlavičky: X-Frame-Options, nosniff, HSTS');
+}
+for (const f of ['auth', 'roster', 'checkout']) {
+  const rl = (await import(`../netlify/functions/${f}.mjs`)).config.rateLimit;
+  ok(rl && rl.windowLimit <= 30 && rl.windowSize <= 180, `${f}: omezení počtu požadavků z jedné IP (${rl?.windowLimit}/${rl?.windowSize} s)`);
+}
 
 /* ---- checkout ---- */
 const post = (slots, ck = cookie, extra = { terms: true }) => call(checkout, '/api/checkout', { slots, ...extra }, ck);

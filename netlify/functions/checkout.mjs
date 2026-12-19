@@ -1,6 +1,6 @@
-import { env, json, loadConfig, stripe, slotLabel, slotKey, getUser, paidSlots, sameOrigin, isClosed, hasAdjacent } from '../lib/util.mjs';
+import { env, json, loadConfig, stripe, slotLabel, slotKey, getUser, paidSlots, sameOrigin, isClosed, hasAdjacent, refreshSession } from '../lib/util.mjs';
 
-export const config = { path: '/api/checkout' };
+export const config = { path: '/api/checkout', rateLimit: { windowLimit: 20, windowSize: 60, aggregateBy: ['ip', 'domain'] } };
 
 export default async (req) => {
   if (req.method !== 'POST') return json({ error: 'method' }, 405);
@@ -72,7 +72,7 @@ export default async (req) => {
         cancel_url: origin + '/',
       },
     });
-    return json({ url: session.url });
+    return json({ url: session.url }, 200, { 'set-cookie': refreshSession(req) });
   } catch (e) {
     console.error('checkout', e.message);
     return json({ error: 'stripe' }, 502);

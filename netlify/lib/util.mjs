@@ -68,7 +68,11 @@ export function safeEq(a, b) {
 }
 
 const COOKIE = 'psa_session';
-const MAX_AGE = 60 * 60 * 24 * 30;
+const IDLE_SEC = 10 * 60; // odhlášení po 10 minutách bez aktivity
+const MAX_SEC = 60 * 60 * 24; // a nejdéle 24 hodin od přihlášení
+let sessionClock = () => Date.now();
+export const __setSessionClock = (fn) => { sessionClock = fn || (() => Date.now()); }; // jen pro testy
+const nowSec = () => Math.floor(sessionClock() / 1000);
 const secret = () => {
   const s = env('SESSION_SECRET');
   if (!s || s.length < 16) throw Object.assign(new Error('Chybí SESSION_SECRET (min. 16 znaků)'), { status: 500 });
@@ -76,23 +80,34 @@ const secret = () => {
 };
 const sign = (payload) => createHmac('sha256', secret()).update(payload).digest('base64url');
 
-export function sessionCookie(customerId) {
-  const payload = Buffer.from(JSON.stringify({ c: customerId, e: Math.floor(Date.now() / 1000) + MAX_AGE })).toString('base64url');
-  return `${COOKIE}=${payload}.${sign(payload)}; HttpOnly; Secure; SameSite=Lax; Path=/; Max-Age=${MAX_AGE}`;
+// c = zákazník, i = kdy začalo přihlášení, a = poslední aktivita (každé vydání cookie ji posune)
+function makeCookie(customerId, issued) {
+  const payload = Buffer.from(JSON.stringify({ c: customerId, i: issued, a: nowSec() })).toString('base64url');
+  return `${COOKIE}=${payload}.${sign(payload)}; HttpOnly; Secure; SameSite=Lax; Path=/; Max-Age=${IDLE_SEC}`;
 }
+export const sessionCookie = (customerId) => makeCookie(customerId, nowSec());
 export const clearCookie = () => `${COOKIE}=; HttpOnly; Secure; SameSite=Lax; Path=/; Max-Age=0`;
 
-function customerIdFromCookie(req) {
+function readSession(req) {
   const m = (req.headers.get('cookie') || '').split(/;\s*/).find((c) => c.startsWith(COOKIE + '='));
   if (!m) return null;
   const [payload, sig] = m.slice(COOKIE.length + 1).split('.');
   if (!payload || !sig || !safeEq(sig, sign(payload))) return null;
   try {
     const d = JSON.parse(Buffer.from(payload, 'base64url').toString());
-    return d.e > Date.now() / 1000 && /^cus_[A-Za-z0-9]+$/.test(d.c) ? d.c : null;
+    const t = nowSec();
+    if (typeof d.a !== 'number' || typeof d.i !== 'number') return null; // starý formát cookie (bez času aktivity)
+    if (t - d.a > IDLE_SEC || d.a - t > 60 || t - d.i > MAX_SEC) return null;
+    return /^cus_[A-Za-z0-9]+$/.test(d.c) ? { c: d.c, i: d.i } : null;
   } catch {
     return null;
   }
+}
+const customerIdFromCookie = (req) => readSession(req)?.c ?? null;
+// Nová cookie s posunutým časem aktivity (nebo null, když přihlášení už neplatí).
+export function refreshSession(req) {
+  const s = readSession(req);
+  return s ? makeCookie(s.c, s.i) : null;
 }
 
 // Účet = Stripe Customer s metadata.psa_account=1 (heslo je jen jako scrypt hash).
